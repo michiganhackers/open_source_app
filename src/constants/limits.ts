@@ -12,3 +12,7 @@ export const BROADCAST_MS_PER_CHAR = 60;
 export const BROADCAST_PROGRESS_TICK_MS = 100;
 
 export const TOAST_DURATION_MS = 2500;
+
+/** How long a broadcast token can be looked up. Must match `firestore.rules`. */
+export const TOKEN_TTL_MS = 15 * 60_000;
+export const SAFE_BROWSING_TIMEOUT_MS = 5000;

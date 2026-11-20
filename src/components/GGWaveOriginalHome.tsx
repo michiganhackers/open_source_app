@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, Button, StyleSheet, View } from "react-native";
-import { play_string_as_ggwave } from "@/utils/ggwave-utils";
 import { ConfirmSheet, type ConfirmRequest } from "@/components/confirm-sheet";
 import { LinkNote } from "@/components/link-note";
 import { PayloadInput } from "@/components/payload-input";
@@ -16,6 +15,7 @@ import { Spacing } from "@/constants/theme";
 import { useBroadcast } from "@/hooks/use-broadcast";
 import { useListen, type ReceivedMessage } from "@/hooks/use-listen";
 import { usePayloadActions } from "@/hooks/use-payload-actions";
+import { useTokenBroadcast } from "@/hooks/use-token-broadcast";
 import { useTheme } from "@/hooks/use-theme";
 import { useShareDraft, type ShareDraft } from "@/state/share-draft";
 import type { TransmissionOrigin } from "@/types/transmission";
@@ -34,6 +34,7 @@ export default function ShareScreen() {
   const theme = useTheme();
   const broadcast = useBroadcast();
   const listen = useListen();
+  const tokenBroadcast = useTokenBroadcast(broadcast);
   const { draft, clearDraft } = useShareDraft();
   const { copy, requestOpen, linkSheet } = usePayloadActions();
 
@@ -45,8 +46,9 @@ export default function ShareScreen() {
   );
 
   const isBroadcasting = broadcast.status === "broadcasting";
+  const isPreparing = tokenBroadcast.preparing;
   const isListening = listen.status === "listening";
-  const busy = isBroadcasting || isListening;
+  const busy = isBroadcasting || isListening || isPreparing;
   const statusLabel = isBroadcasting
     ? "Broadcasting"
     : isListening
@@ -99,8 +101,7 @@ export default function ShareScreen() {
       });
       return;
     }
-    play_string_as_ggwave(payload);
-    broadcast.start(payload, origin);
+    tokenBroadcast.send(payload, origin);
   };
 
   return (
@@ -155,7 +156,9 @@ export default function ShareScreen() {
             label={
               isBroadcasting
                 ? "Stop"
-                : broadcast.status === "sent"
+                : isPreparing
+                  ? "Preparing…"
+                  : broadcast.status === "sent"
                   ? "Sent!"
                   : "Broadcast"
             }
@@ -225,7 +228,7 @@ export default function ShareScreen() {
         onConfirm={() => {
           setSensitiveCheck(null);
           const payload = sanitizePayload(text);
-          if (payload) broadcast.start(payload, origin);
+          if (payload) tokenBroadcast.send(payload, origin);
         }}
       />
       {linkSheet}

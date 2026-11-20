@@ -15,7 +15,11 @@ export type ToastMessage =
   | "Couldn't copy"
   | "Couldn't reach the mock server"
   | 'Stopped listening'
-  | "Couldn't open link";
+  | "Couldn't open link"
+  | "Couldn't check link safety"
+  | "Couldn't reach Firebase"
+  | "Firebase isn't set up"
+  | 'Message expired or not found';
 
 type ToastState = { id: number; message: ToastMessage; variant: ToastVariant };
 
