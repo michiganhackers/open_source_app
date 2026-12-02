@@ -1,9 +1,19 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { View, StyleSheet, AppState, Alert, Linking } from "react-native";
+import { View, StyleSheet, AppState, Alert } from "react-native";
+import { setStringAsync } from "expo-clipboard";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import WebView from "react-native-webview";
 
+import { openSafeUrl } from "@/services/open-link";
+import { SAFE_BROWSING_WARNING } from "@/services/safe-browsing";
+import {
+  deleteMyExpiredTokens,
+  parseAudioPayload,
+  resolveToken,
+  TokenError,
+} from "@/services/tokens";
 import { GGWAVE_JS_BASE64 } from "@/utils/ggwave-webview-source";
+import { describeUrlRisk, getSafeUrl, URL_RISK_LABELS } from "@/utils/payload";
 
 import {
   attachGGWaveBridge,
@@ -378,6 +388,87 @@ const HTML = `
 </html>
 `;
 
+/**
+ * Everything is tokenized: audio only ever carries `aq1:<token>`. Look the
+ * token up in Firestore, re-check any links with Safe Browsing on this
+ * device, and only then show the message.
+ */
+async function handleReceivedToken(text: string) {
+  const token = parseAudioPayload(text);
+  if (!token) {
+    console.log("[GGWave RX] Ignoring non-token payload.");
+    return;
+  }
+
+  let message;
+  try {
+    message = await resolveToken(token);
+  } catch (error) {
+    console.error("[GGWave RX] Token lookup failed:", error);
+    Alert.alert(
+      "Couldn't load message",
+      error instanceof TokenError ? error.message : "Something went wrong."
+    );
+    return;
+  }
+
+  if (!message) {
+    Alert.alert(
+      "Message unavailable",
+      "This message has expired or doesn't exist."
+    );
+    return;
+  }
+
+  const copyButton = {
+    text: "Copy",
+    onPress: () => {
+      setStringAsync(message.payload).catch(() => {});
+    },
+  };
+
+  if (message.linkCheck?.status === "unsafe") {
+    // Show the warning but never offer to open the link.
+    Alert.alert("Possibly dangerous link", `${SAFE_BROWSING_WARNING}\n\n${message.payload}`, [
+      { text: "Close", style: "cancel" },
+    ]);
+    return;
+  }
+
+  const url = message.kind === "url" ? getSafeUrl(message.payload) : null;
+  if (!url) {
+    // Plain text, or a link that isn't https (shown but not opened).
+    Alert.alert("Message received", message.payload, [
+      copyButton,
+      { text: "Close", style: "cancel" },
+    ]);
+    return;
+  }
+
+  const notes = describeUrlRisk(url).map(risk => URL_RISK_LABELS[risk]);
+  if (message.linkCheck?.status === "unknown") {
+    notes.push("This link couldn't be checked for safety.");
+  }
+
+  Alert.alert(
+    "Link received",
+    [url.hostname, message.payload, ...notes].join("\n\n"),
+    [
+      { text: "Decline", style: "cancel" },
+      copyButton,
+      {
+        text: "Open",
+        onPress: () => {
+          openSafeUrl(url).catch(error => {
+            console.error("[GGWave RX] Couldn't open link:", error);
+          });
+        },
+      },
+    ],
+    { cancelable: true }
+  );
+}
+
 export default function GGWaveAndroidHost() {
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
@@ -397,6 +488,11 @@ export default function GGWaveAndroidHost() {
         ? "window.startGGWaveListening(); true;"
         : "window.stopGGWaveListening(); true;"
     );
+  }, []);
+
+  useEffect(() => {
+    // Spark plan has no automatic TTL deletes; remove this device's expired tokens.
+    void deleteMyExpiredTokens();
   }, []);
 
   useEffect(() => {
@@ -517,45 +613,7 @@ export default function GGWaveAndroidHost() {
 
             recentRef.current = { text, time: now };
 
-            // Firebase identifiers can be handled here later.
-            // For now, prompt only for HTTPS links.
-            let valid = false;
-
-            try {
-              const url = new URL(text);
-              valid =
-                url.protocol === "https:" &&
-                Boolean(url.hostname);
-            } catch {}
-
-            if (!valid) {
-              console.log("[GGWave RX] Not an HTTPS link.");
-              return;
-            }
-
-            Alert.alert(
-              "Link received",
-              text,
-              [
-                {
-                  text: "Decline",
-                  style: "cancel",
-                },
-                {
-                  text: "Accept",
-                  onPress: () => {
-                    Linking.openURL(text).catch(error => {
-                      console.error(
-                        "[GGWave RX] Couldn't open link:",
-                        error
-                      );
-                    });
-                  },
-                },
-              ],
-              { cancelable: true }
-            );
-
+            void handleReceivedToken(text);
             return;
           }
 

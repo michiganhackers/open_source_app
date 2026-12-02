@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// Tokenized broadcasts. See src/services/tokens.ts.
+// Paste this into Firebase console > Firestore Database > Rules, or deploy with
+// `npx firebase-tools deploy --only firestore:rules`.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /tokens/{tokenHash} {
+      function signedIn() {
+        return request.auth != null;
+      }
+
+      function isValidNewToken() {
+        let d = request.resource.data;
+        return tokenHash.matches('^[0-9a-f]{64}$')
+          && d.keys().hasOnly(['v', 'payload', 'kind', 'ownerUid', 'createdAt', 'expiresAt'])
+          && d.keys().hasAll(['v', 'payload', 'kind', 'ownerUid', 'createdAt', 'expiresAt'])
+          && d.v == 1
+          && d.ownerUid == request.auth.uid
+          && d.payload is string
+          && d.payload.size() > 0
+          && d.payload.size() <= 140                      // MAX_PAYLOAD_LENGTH
+          && d.kind in ['text', 'url']
+          && d.createdAt == request.time                  // serverTimestamp()
+          && d.expiresAt is timestamp
+          && d.expiresAt > request.time
+          && d.expiresAt <= request.time + duration.value(15, 'm');  // TOKEN_TTL_MS
+      }
+
+      // Anyone signed in can read a token by its exact id until it expires.
+      // A missing document also lands here and is denied.
+      allow get: if signedIn() && resource.data.expiresAt > request.time;
+
+      // Listing is only for cleaning up your own tokens.
+      allow list: if signedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.query.limit <= 50;
+
+      // `create` fails if the id already exists, so tokens can't be overwritten.
+      allow create: if signedIn() && isValidNewToken();
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
