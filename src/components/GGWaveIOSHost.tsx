@@ -521,7 +521,10 @@ export default function GGWaveAndroidHost() {
   const webViewRef = useRef<WebView>(null);
   const readyRef = useRef(false);
   const permissionRef = useRef(false);
-  const foregroundRef = useRef(AppState.currentState === "active");
+  const foregroundRef = useRef(
+    AppState.currentState !== "background" &&
+    AppState.currentState !== "inactive"
+  );
   const recentRef = useRef({ text: "", time: 0 });
   const lastSentRef = useRef({ text: "", time: 0 });
 
@@ -530,6 +533,11 @@ export default function GGWaveAndroidHost() {
 
     const shouldListen =
       foregroundRef.current && permissionRef.current;
+
+    console.log(
+      "[GGWave RX] Automatic listener:",
+      shouldListen ? "starting" : "stopping"
+    );
 
     webViewRef.current.injectJavaScript(
       shouldListen
