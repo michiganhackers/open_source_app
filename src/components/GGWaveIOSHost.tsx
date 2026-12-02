@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useRef } from "react";
-import { View, StyleSheet, AppState, Alert } from "react-native";
-import { setStringAsync } from "expo-clipboard";
 import { requestRecordingPermissionsAsync } from "expo-audio";
+import { setStringAsync } from "expo-clipboard";
+import React, { useCallback, useEffect, useRef } from "react";
+import { Alert, AppState, StyleSheet, View } from "react-native";
 import WebView from "react-native-webview";
 import type { IOSWebViewProps } from "react-native-webview/lib/WebViewTypes";
 
@@ -621,7 +621,7 @@ export default function GGWaveAndroidHost() {
           }
 
           if (message.type === "ios-diag") {
-            console.log("[IOS GG DIAG]", JSON.stringify(message));
+            `console.log("[IOS GG DIAG]", JSON.stringify(message));`
             return;
           }
 
