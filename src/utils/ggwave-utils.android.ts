@@ -141,3 +141,21 @@ export async function listen_ggwaveform(
     "Android GGWave microphone reception is not implemented yet."
   );
 }
+
+
+const audioTestListeners = new Set<(text: string) => void>();
+
+export function onGGWaveReceive(
+  listener: (text: string) => void
+): () => void {
+  audioTestListeners.add(listener);
+  return () => { audioTestListeners.delete(listener); };
+}
+
+export function notifyGGWaveReceived(text: string): boolean {
+  if (audioTestListeners.size === 0) return false;
+  for (const listener of audioTestListeners) {
+    listener(text);
+  }
+  return true;
+}
