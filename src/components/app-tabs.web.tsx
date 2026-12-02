@@ -43,7 +43,7 @@ export function TabButton({
   const foreground = isFocused ? colors.onPrimary : colors.textSecondary;
 
   return (
-    <Pressable {...props} style={({ pressed }) => pressed && styles.pressed}>
+    <Pressable {...(props as React.ComponentPropsWithRef<typeof Pressable>)} style={({ pressed }) => pressed && styles.pressed}>
       <View
         style={[
           styles.tabButtonView,

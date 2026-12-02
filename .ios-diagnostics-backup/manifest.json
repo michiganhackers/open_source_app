@@ -1,0 +1,26 @@
+[
+  {
+    "path": "src/components/GGWaveIOSHost.tsx",
+    "existed": false
+  },
+  {
+    "path": "src/app/_layout.ios.tsx",
+    "existed": true
+  },
+  {
+    "path": "src/utils/ggwave-utils.ios.ts",
+    "existed": true
+  },
+  {
+    "path": "src/app/(tabs)/index.ios.tsx",
+    "existed": false
+  },
+  {
+    "path": "src/components/IOSGGWaveTest.tsx",
+    "existed": false
+  },
+  {
+    "path": "app.json",
+    "existed": true
+  }
+]

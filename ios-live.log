@@ -1,0 +1,13 @@
+Starting project at /home/spjoh/App-testing
+Using src/app as the root directory for Expo Router.
+React Compiler enabled
+Starting Metro Bundler
+
+warning: Bundler cache is empty, rebuilding (this may take a minute)
+Tunnel connected.
+Tunnel ready.
+Waiting on http://localhost:8081
+
+An update for expo is available: 58.0.23 → ~58.1.1
+13 other packages may need updating. Run npx expo install --check for details.
+Logs for your project will appear below.

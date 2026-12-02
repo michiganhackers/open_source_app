@@ -8,7 +8,10 @@
     "scheme": "apptesting",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Allow microphone access to detect nearby GGWave audio messages."
+      }
     },
     "android": {
       "adaptiveIcon": {

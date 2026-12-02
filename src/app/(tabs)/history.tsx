@@ -130,7 +130,7 @@ export default function HistoryScreen() {
         ListFooterComponent={
           history.loadingMore ? (
             <ActivityIndicator color={theme.primary} style={styles.footer} />
-          ) : null
+          ) : undefined
         }
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         onEndReached={history.loadMore}

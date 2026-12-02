@@ -3,6 +3,7 @@ import { View, StyleSheet, AppState, Alert } from "react-native";
 import { setStringAsync } from "expo-clipboard";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import WebView from "react-native-webview";
+import type { AndroidWebViewProps } from "react-native-webview/lib/WebViewTypes";
 
 import { openSafeUrl } from "@/services/open-link";
 import { SAFE_BROWSING_WARNING } from "@/services/safe-browsing";
@@ -18,7 +19,12 @@ import { describeUrlRisk, getSafeUrl, URL_RISK_LABELS } from "@/utils/payload";
 import {
   attachGGWaveBridge,
   handleGGWaveMessage,
-} from "@/utils/ggwave-utils";
+} from "@/utils/ggwave-utils.android";
+
+// Type-only adapter. Runtime WebView implementation is unchanged.
+const TypedWebView = WebView as React.ComponentType<
+  AndroidWebViewProps & React.RefAttributes<WebView>
+>;
 
 const HTML = `
 <!DOCTYPE html>
@@ -546,7 +552,7 @@ export default function GGWaveAndroidHost() {
 
   return (
     <View pointerEvents="none" style={styles.hidden}>
-      <WebView
+      <TypedWebView
         ref={webViewRef}
         source={{ html: HTML, baseUrl: "https://appassets.androidplatform.net/" }}
         originWhitelist={["*"]}
