@@ -2,14 +2,15 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
+/** Age calculated from saved createdAt, not from when the screen was opened. */
 export function formatRelativeTime(iso: string, now = Date.now()): string {
-  const diff = now - new Date(iso).getTime();
-  if (Number.isNaN(diff)) return '';
-  if (diff < MINUTE) return 'just now';
-  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m ago`;
-  if (diff < DAY) return `${Math.floor(diff / HOUR)}h ago`;
-  if (diff < 7 * DAY) return `${Math.floor(diff / DAY)}d ago`;
-  return new Date(iso).toLocaleDateString();
+  const createdAt = new Date(iso).getTime();
+  if (!Number.isFinite(createdAt)) return '';
+  const diff = Math.max(0, now - createdAt);
+  if (diff < MINUTE) return `${Math.floor(diff / 1000)}s`;
+  if (diff < HOUR) return `${Math.floor(diff / MINUTE)}m`;
+  if (diff < DAY) return `${Math.floor(diff / HOUR)}h`;
+  return `${Math.floor(diff / DAY)}d`;
 }
 
 export function formatDateTime(iso: string): string {

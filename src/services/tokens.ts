@@ -1,4 +1,7 @@
-import { CryptoDigestAlgorithm, digestStringAsync, getRandomBytes } from 'expo-crypto';
+// FIREBASE_RESTORED_GGWAVE_2026
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
+import { createSecureAudioToken } from './secure-audio-token';
 import {
   collection,
   deleteDoc,
@@ -31,7 +34,6 @@ import { checkUrls, extractUrls, type LinkVerdict } from './safe-browsing';
 const COLLECTION = 'tokens';
 const SCHEMA_VERSION = 1;
 const AUDIO_PREFIX = 'aq1:';
-const TOKEN_BYTES = 12; // 96 random bits
 const AUDIO_PATTERN = /^aq1:([A-Za-z0-9_-]{16})$/;
 
 export type TokenErrorCode =
@@ -61,20 +63,11 @@ export type ResolvedToken = {
   linkCheck: LinkVerdict | null;
 };
 
-function toBase64Url(bytes: Uint8Array): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
-    out += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];
-    if (i + 1 < bytes.length) out += alphabet[(n >> 6) & 63];
-    if (i + 2 < bytes.length) out += alphabet[n & 63];
-  }
-  return out;
-}
-
 function hashToken(token: string): Promise<string> {
-  return digestStringAsync(CryptoDigestAlgorithm.SHA256, token);
+  // Audio token alphabet is ASCII, so no TextEncoder polyfill is needed.
+  const input = new Uint8Array(token.length);
+  for (let i = 0; i < token.length; i++) input[i] = token.charCodeAt(i);
+  return Promise.resolve(bytesToHex(sha256(input)));
 }
 
 /** The exact string to hand to ggwave. */
@@ -126,7 +119,7 @@ export async function createToken(rawPayload: string): Promise<string> {
     throw new TokenError('network', "Couldn't sign in. Check your connection.");
   }
 
-  const token = toBase64Url(getRandomBytes(TOKEN_BYTES));
+  const token = await createSecureAudioToken();
   const { db } = getFirebase();
   try {
     await setDoc(doc(db, COLLECTION, await hashToken(token)), {

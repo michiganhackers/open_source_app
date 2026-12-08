@@ -12,8 +12,9 @@ import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { usePayloadActions } from '@/hooks/use-payload-actions';
 import { useRebroadcast } from '@/hooks/use-rebroadcast';
 import { useTheme } from '@/hooks/use-theme';
+import { useHistoryClock } from '@/hooks/use-history-clock';
 import { useTransmission } from '@/hooks/use-transmission';
-import { formatDateTime, formatDuration, formatRelativeTime } from '@/utils/format';
+import { formatDateTime, formatRelativeTime } from '@/utils/format';
 import { getSafeUrl } from '@/utils/payload';
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -32,6 +33,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 export default function TransmissionDetailScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
+  const now = useHistoryClock();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { item, loading, error, notFound, retry } = useTransmission(id);
   const { copy, requestOpen, linkSheet } = usePayloadActions();
@@ -53,7 +55,7 @@ export default function TransmissionDetailScreen() {
     content = (
       <View style={styles.centered}>
         <ThemedText type="smallBold" style={{ color: theme.danger }}>
-          Can&apos;t reach the mock server
+          Couldn't load this history item
         </ThemedText>
         <PrimaryButton label="Retry" onPress={retry} />
       </View>
@@ -95,10 +97,9 @@ export default function TransmissionDetailScreen() {
           <DetailRow label="Type" value={item.kind === 'url' ? 'Link' : 'Text'} />
           <DetailRow
             label="When"
-            value={`${formatDateTime(item.createdAt)} (${formatRelativeTime(item.createdAt)})`}
+            value={`${formatDateTime(item.createdAt)} (${formatRelativeTime(item.createdAt, now)})`}
           />
-          <DetailRow label="Airtime" value={formatDuration(item.durationMs)} />
-          <DetailRow label="Sender" value={isSent ? 'This device' : 'Unverified sender'} />
+          <DetailRow label="Sender" value={isSent ? 'You' : 'Unverified sender'} />
           {item.origin === 'received' && isSent && (
             <DetailRow label="Origin" value="Re-broadcast of received content" />
           )}

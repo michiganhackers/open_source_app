@@ -6,12 +6,12 @@ import { createAuth } from './firebase-auth';
 
 // EXPO_PUBLIC_* values are inlined at build time, so each must be read with a literal key.
 const config: FirebaseOptions = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.EXPO_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID,
+  apiKey: "AIzaSyDxxOgOSMn8YttallTGbkH7bDasPVJvxLE",
+  authDomain: "audioqr-84764.firebaseapp.com",
+  projectId: "audioqr-84764",
+  storageBucket: "audioqr-84764.firebasestorage.app",
+  messagingSenderId: "550164649485",
+  appId: "1:550164649485:web:55d71edb03dfc46c64e744"
 };
 
 export class FirebaseNotConfiguredError extends Error {

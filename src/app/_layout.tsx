@@ -2,6 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-
 import * as SplashScreen from 'expo-splash-screen';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import WebAutoGGWaveReceiver from '@/components/web-auto-ggwave-receiver';
 import { Colors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ShareDraftProvider } from '@/state/share-draft';
@@ -33,6 +34,7 @@ export default function RootLayout() {
       <ShareDraftProvider>
         <ToastProvider>
           <AnimatedSplashOverlay />
+          <WebAutoGGWaveReceiver />
           <Stack screenOptions={{ headerTintColor: Colors[scheme].primary }}>
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="history/[id]" options={{ title: 'Details' }} />

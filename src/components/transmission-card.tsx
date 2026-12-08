@@ -39,14 +39,19 @@ function ActionButton({
   );
 }
 
+// HISTORY_UI_NESTED_BUTTON_FIX_V1
+// The card's details region is a Pressable; actions are sibling Pressables.
+// This avoids nested <button> elements on React Native Web.
 export const TransmissionCard = memo(function TransmissionCard({
   item,
+  now,
   onPress,
   onRebroadcast,
   onCopy,
   onOpen,
 }: {
   item: Transmission;
+  now: number;
   onPress: (item: Transmission) => void;
   onRebroadcast: (item: Transmission) => void;
   onCopy: (item: Transmission) => void;
@@ -57,45 +62,42 @@ export const TransmissionCard = memo(function TransmissionCard({
   const canOpen = getSafeUrl(item.payload) !== null;
 
   return (
-    <Pressable
-      onPress={() => onPress(item)}
-      accessibilityRole="button"
-      accessibilityLabel={`${isSent ? 'Sent' : 'Received'} ${item.kind}, ${formatRelativeTime(item.createdAt)}. Open details`}
-      style={({ pressed }) => [
-        styles.card,
-        {
-          backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement,
-          borderColor: theme.border,
-        },
-      ]}>
-      <View style={styles.header}>
-        <View
-          style={[
-            styles.directionIcon,
-            { backgroundColor: isSent ? theme.primary : theme.backgroundSelected },
-          ]}>
-          <AppIcon
-            name={isSent ? 'sent' : 'received'}
-            size={16}
-            color={isSent ? theme.onPrimary : theme.text}
-          />
-        </View>
-        <ThemedText type="smallBold">{isSent ? 'Sent' : 'Received'}</ThemedText>
-        {!isSent && (
-          <ThemedText type="small" themeColor="textSecondary">
-            · Unverified sender
+    <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+      <Pressable
+        onPress={() => onPress(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`${isSent ? 'Sent' : 'Received'} ${item.kind}, ${formatRelativeTime(item.createdAt, now)}. Open details`}
+        style={({ pressed }) => [
+          styles.cardBody,
+          pressed && { backgroundColor: theme.backgroundSelected },
+        ]}>
+        <View style={styles.header}>
+          <View
+            style={[
+              styles.directionIcon,
+              { backgroundColor: isSent ? theme.primary : theme.backgroundSelected },
+            ]}>
+            <AppIcon
+              name={isSent ? 'sent' : 'received'}
+              size={16}
+              color={isSent ? theme.onPrimary : theme.text}
+            />
+          </View>
+          <ThemedText type="smallBold">{isSent ? 'Sent' : 'Received'}</ThemedText>
+          <View style={styles.spacer} />
+          <ThemedText type="small" themeColor="textSecondary" style={styles.timestamp}>
+            {formatRelativeTime(item.createdAt, now)}
           </ThemedText>
-        )}
-        <View style={styles.spacer} />
-        <ThemedText type="small" themeColor="textSecondary">
-          {formatRelativeTime(item.createdAt)}
-        </ThemedText>
-      </View>
+        </View>
 
-      <ThemedText numberOfLines={2} style={styles.payload}>
-        {item.payload}
-      </ThemedText>
-      <LinkNote payload={item.payload} />
+        <ThemedText type="small" themeColor="textSecondary">
+          {isSent ? 'Sender: You' : 'Sender: Unverified'}
+        </ThemedText>
+        <ThemedText numberOfLines={2} style={styles.payload}>
+          {item.payload}
+        </ThemedText>
+        <LinkNote payload={item.payload} />
+      </Pressable>
 
       <View style={styles.footer}>
         <StatusBadge status={item.status} />
@@ -104,7 +106,7 @@ export const TransmissionCard = memo(function TransmissionCard({
         <ActionButton icon="copy" label="Copy" onPress={() => onCopy(item)} />
         {canOpen && <ActionButton icon="open" label="Open" onPress={() => onOpen(item)} />}
       </View>
-    </Pressable>
+    </View>
   );
 });
 
@@ -113,6 +115,10 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     borderWidth: 1,
     padding: Spacing.three,
+    gap: Spacing.two,
+  },
+  cardBody: {
+    borderRadius: Spacing.two,
     gap: Spacing.two,
   },
   header: {
@@ -129,6 +135,9 @@ const styles = StyleSheet.create({
   },
   spacer: {
     flex: 1,
+  },
+  timestamp: {
+    flexShrink: 0,
   },
   payload: {
     fontSize: 16,

@@ -4,7 +4,7 @@ import { getDeviceId, newRecordId } from "@/services/device-id";
 import { useToast } from "@/state/toast";
 import type { Broadcast } from "@/types/transmission";
 import { classifyPayload } from "@/utils/payload";
-import { onGGWaveReceive } from "@/utils/ggwave-utils";
+import { onGGWaveReceive } from "@/utils/ggwave-utils.android";
 import { useStopOnLeave } from "./use-stop-on-leave";
 
 export type ListenStatus = "idle" | "listening" | "received" | "error";

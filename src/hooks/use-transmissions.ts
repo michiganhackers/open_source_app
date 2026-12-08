@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError, listTransmissions } from '@/services/api';
+import { subscribeHistory } from '@/services/history-store';
 import type { HistoryFilter, Transmission } from '@/types/transmission';
 
 type LoadMode = 'initial' | 'refresh' | 'more';
@@ -60,6 +61,7 @@ export function useTransmissions(filter: HistoryFilter) {
   );
 
   useEffect(() => () => controllerRef.current?.abort(), []);
+  useEffect(() => subscribeHistory(() => { void load('refresh', 1); }), [load]);
 
   const refresh = useCallback(() => load('refresh', 1), [load]);
   const retry = useCallback(() => load('initial', 1), [load]);

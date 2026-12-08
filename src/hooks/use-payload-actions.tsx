@@ -1,8 +1,9 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { LinkConfirmSheet } from '@/components/link-confirm-sheet';
 import { openSafeUrl } from '@/services/open-link';
+import { checkUrls } from '@/services/safe-browsing';
 import { useToast } from '@/state/toast';
 import { getSafeUrl, type SafeUrl } from '@/utils/payload';
 
@@ -13,6 +14,7 @@ import { getSafeUrl, type SafeUrl } from '@/utils/payload';
 export function usePayloadActions() {
   const { showToast } = useToast();
   const [pendingUrl, setPendingUrl] = useState<SafeUrl | null>(null);
+  const checkingRef = useRef(false);
 
   const copy = useCallback(
     async (payload: string) => {
@@ -33,12 +35,21 @@ export function usePayloadActions() {
 
   const confirmOpen = useCallback(async () => {
     const url = pendingUrl;
-    setPendingUrl(null);
-    if (!url) return;
+    if (!url || checkingRef.current) return;
+    checkingRef.current = true;
     try {
+      const verdict = await checkUrls([url.href]);
+      if (verdict.status !== 'safe') {
+        showToast(verdict.status === 'unsafe' ? 'Possibly dangerous link blocked' :
+          "Couldn't check link safety", 'danger');
+        return;
+      }
+      setPendingUrl(null);
       await openSafeUrl(url);
     } catch {
       showToast("Couldn't open link", 'danger');
+    } finally {
+      checkingRef.current = false;
     }
   }, [pendingUrl, showToast]);
 

@@ -19,7 +19,9 @@ export type ToastMessage =
   | "Couldn't check link safety"
   | "Couldn't reach Firebase"
   | "Firebase isn't set up"
-  | 'Message expired or not found';
+  | 'Message expired or not found'
+  | 'Possibly dangerous link blocked'
+  | 'Sent, but history could not be saved';
 
 type ToastState = { id: number; message: ToastMessage; variant: ToastVariant };
 

@@ -3,51 +3,45 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { Keyframe, Easing } from 'react-native-reanimated';
 
 import classes from './animated-icon.module.css';
-const DURATION = 300;
+// Match Android/iOS empty-History logo timing.
+const DURATION = 600;
 
 export function AnimatedSplashOverlay() {
   return null;
 }
 
+// Same logo entrance and glow animation keyframes as animated-icon.tsx (native).
+// Keep the web-specific background <div> styling in the render function below.
 const keyframe = new Keyframe({
   0: {
-    transform: [{ scale: 0 }],
-  },
-  60: {
-    transform: [{ scale: 1.2 }],
-    easing: Easing.elastic(1.2),
+    transform: [{ scale: 0.85 }],
   },
   100: {
     transform: [{ scale: 1 }],
-    easing: Easing.elastic(1.2),
+    easing: Easing.elastic(0.7),
   },
 });
 
 const logoKeyframe = new Keyframe({
   0: {
+    transform: [{ scale: 1.3 }],
     opacity: 0,
   },
-  60: {
-    transform: [{ scale: 1.2 }],
+  40: {
+    transform: [{ scale: 1.3 }],
     opacity: 0,
-    easing: Easing.elastic(1.2),
+    easing: Easing.elastic(0.7),
   },
   100: {
-    transform: [{ scale: 1 }],
     opacity: 1,
-    easing: Easing.elastic(1.2),
+    transform: [{ scale: 1 }],
+    easing: Easing.elastic(0.7),
   },
 });
 
 const glowKeyframe = new Keyframe({
   0: {
-    transform: [{ rotateZ: '-180deg' }, { scale: 0.8 }],
-    opacity: 0,
-  },
-  [DURATION / 1000]: {
-    transform: [{ rotateZ: '0deg' }, { scale: 1 }],
-    opacity: 1,
-    easing: Easing.elastic(0.7),
+    transform: [{ rotateZ: '0deg' }],
   },
   100: {
     transform: [{ rotateZ: '7200deg' }],

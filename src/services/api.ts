@@ -1,6 +1,7 @@
-import { API_TIMEOUT_MS, HISTORY_PAGE_SIZE } from '@/constants/limits';
+import { API_TIMEOUT_MS } from '@/constants/limits';
 import type { Broadcast, HistoryFilter, Transmission } from '@/types/transmission';
 import { classifyPayload, sanitizePayload } from '@/utils/payload';
+import { getLocalTransmission, listLocalTransmissions, saveLocalTransmission } from './history-store';
 
 const FALLBACK_BASE_URL = 'http://localhost:3001';
 
@@ -12,7 +13,6 @@ function getBaseUrl(): string {
   return (configured || FALLBACK_BASE_URL).replace(/\/+$/, '');
 }
 
-const BASE_URL = getBaseUrl();
 
 export type ApiErrorKind = 'network' | 'timeout' | 'http' | 'invalid' | 'aborted';
 
@@ -48,7 +48,7 @@ async function request(path: string, options: RequestOptions = {}): Promise<Resp
     if (value !== undefined) params.append(key, String(value));
   }
   const qs = params.toString();
-  const url = `${BASE_URL}${path}${qs ? `?${qs}` : ''}`;
+  const url = `${getBaseUrl()}${path}${qs ? `?${qs}` : ''}`;
 
   // AbortSignal.any isn't available everywhere, so link the caller's signal manually.
   const controller = new AbortController();
@@ -92,23 +92,6 @@ async function readJson(response: Response): Promise<unknown> {
 
 const isString = (v: unknown): v is string => typeof v === 'string';
 
-function isTransmission(value: unknown): value is Transmission {
-  if (typeof value !== 'object' || value === null) return false;
-  const v = value as Record<string, unknown>;
-  return (
-    isValidId(v.id) &&
-    (v.direction === 'sent' || v.direction === 'received') &&
-    isString(v.payload) &&
-    isString(v.createdAt) &&
-    !Number.isNaN(Date.parse(v.createdAt)) &&
-    typeof v.durationMs === 'number' &&
-    Number.isFinite(v.durationMs) &&
-    (v.status === 'completed' || v.status === 'failed') &&
-    isString(v.deviceId) &&
-    (v.origin === undefined || v.origin === 'local' || v.origin === 'received')
-  );
-}
-
 function isBroadcast(value: unknown): value is Broadcast {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Record<string, unknown>;
@@ -138,43 +121,27 @@ function filterValid<T>(values: unknown, guard: (v: unknown) => v is T, label: s
 
 export type TransmissionPage = { items: Transmission[]; hasMore: boolean };
 
+/** History is local to each device/browser; no json-server required. */
 export async function listTransmissions(options: {
   filter: HistoryFilter;
   page: number;
   signal?: AbortSignal;
 }): Promise<TransmissionPage> {
-  const response = await request('/transmissions', {
-    query: {
-      _sort: 'createdAt',
-      _order: 'desc',
-      _page: options.page,
-      _limit: HISTORY_PAGE_SIZE,
-      direction: options.filter === 'all' ? undefined : options.filter,
-    },
-    signal: options.signal,
-  });
-  const raw = await readJson(response);
-  const items = filterValid(raw, isTransmission, 'transmissions').map(normalize);
-  const total = Number(response.headers.get('X-Total-Count'));
-  const hasMore = Number.isFinite(total) && total > 0
-    ? options.page * HISTORY_PAGE_SIZE < total
-    : Array.isArray(raw) && raw.length === HISTORY_PAGE_SIZE;
-  return { items, hasMore };
+  const result = await listLocalTransmissions(options.filter, options.page);
+  if (options.signal?.aborted) throw new ApiError('aborted', 'Request cancelled');
+  return result;
 }
 
 export async function getTransmission(id: string, signal?: AbortSignal): Promise<Transmission> {
   if (!isValidId(id)) throw new ApiError('invalid', 'Invalid id');
-  const response = await request(`/transmissions/${encodeURIComponent(id)}`, { signal });
-  const raw = await readJson(response);
-  if (!isTransmission(raw)) throw new ApiError('invalid', 'Server returned an invalid record');
-  return normalize(raw);
+  const item = await getLocalTransmission(id);
+  if (signal?.aborted) throw new ApiError('aborted', 'Request cancelled');
+  if (!item) throw new ApiError('http', 'History item not found', 404);
+  return item;
 }
 
 export async function createTransmission(transmission: Transmission): Promise<Transmission> {
-  const response = await request('/transmissions', { method: 'POST', body: transmission });
-  const raw = await readJson(response);
-  if (!isTransmission(raw)) throw new ApiError('invalid', 'Server returned an invalid record');
-  return normalize(raw);
+  return saveLocalTransmission(transmission);
 }
 
 export async function createBroadcast(broadcast: Broadcast, signal?: AbortSignal): Promise<void> {

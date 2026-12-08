@@ -1,4 +1,5 @@
 import ggwave_factory from "ggwave";
+import { createHighFrequencyWaveform } from "./ggwave-high-tx";
 
 let state_promise: Promise<GgwaveState> | null = null;
 
@@ -88,4 +89,12 @@ export async function listen_ggwaveform(onMessage: (text: string) => void) {
 
 export async function play_string_as_ggwave(payload: string) {
   await play_ggwaveform(await string_to_ggwaveform(payload));
+}
+
+// INVISIBLE_MAIN_V1: fallback implementation; platform bundles use .web/.ios/.android.
+export async function play_high_frequency_ggwave(payload: string): Promise<void> {
+  const encoded = await string_to_ggwaveform(payload);
+  const normal = new Float32Array(encoded.buffer, encoded.byteOffset, encoded.byteLength / 4);
+  const shifted = createHighFrequencyWaveform(normal);
+  await play_ggwaveform(new Int8Array(shifted.buffer, shifted.byteOffset, shifted.byteLength));
 }

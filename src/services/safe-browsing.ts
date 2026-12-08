@@ -71,6 +71,24 @@ export async function checkUrls(urls: string[]): Promise<LinkVerdict> {
       }),
     });
     if (!response.ok) {
+      const body = await response.text();
+      let details = body;
+
+      try {
+        const parsed = JSON.parse(body) as {
+          error?: { message?: string };
+        };
+        details = parsed.error?.message ?? body;
+      } catch {}
+
+      details = details.replaceAll(key, "[REDACTED]");
+
+      console.error(
+        "[SAFE BROWSING DEBUG]",
+        response.status,
+        details.slice(0, 500)
+      );
+
       return { status: 'unknown', reason: `Safe Browsing responded with ${response.status}` };
     }
     const data = (await response.json()) as {

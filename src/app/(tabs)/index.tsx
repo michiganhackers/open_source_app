@@ -1,68 +1,50 @@
-import { useEffect, useState } from "react";
-import { AccessibilityInfo, Button, StyleSheet, View } from "react-native";
-import { ConfirmSheet, type ConfirmRequest } from "@/components/confirm-sheet";
-import { LinkNote } from "@/components/link-note";
-import { PayloadInput } from "@/components/payload-input";
-import { PrimaryButton } from "@/components/primary-button";
-import { PulseRing } from "@/components/pulse-ring";
-import { ScreenContainer } from "@/components/screen-container";
-import { SegmentedControl } from "@/components/segmented-control";
-import { ThemedText } from "@/components/themed-text";
-import { ThemedView } from "@/components/themed-view";
-import { Waveform } from "@/components/waveform";
-import { MAX_PAYLOAD_LENGTH } from "@/constants/limits";
-import { Spacing } from "@/constants/theme";
-import { useBroadcast } from "@/hooks/use-broadcast";
-import { useListen, type ReceivedMessage } from "@/hooks/use-listen";
-import { usePayloadActions } from "@/hooks/use-payload-actions";
-import { useTokenBroadcast } from "@/hooks/use-token-broadcast";
-import { useTheme } from "@/hooks/use-theme";
-import { useShareDraft, type ShareDraft } from "@/state/share-draft";
-import type { TransmissionOrigin } from "@/types/transmission";
-import { formatRelativeTime } from "@/utils/format";
-import { getSafeUrl, sanitizePayload } from "@/utils/payload";
-import { findSensitiveReasons } from "@/utils/sensitive";
+// WEB_ALWAYS_LISTEN_NO_RECEIVE_TAB_V1
+import { useEffect, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, Switch, View } from 'react-native';
 
-type Mode = "send" | "receive";
+import { ConfirmSheet, type ConfirmRequest } from '@/components/confirm-sheet';
+import { PayloadInput } from '@/components/payload-input';
+import { PrimaryButton } from '@/components/primary-button';
+import { ScreenContainer } from '@/components/screen-container';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { Waveform } from '@/components/waveform';
+import { MAX_PAYLOAD_LENGTH } from '@/constants/limits';
+import { Spacing } from '@/constants/theme';
+import { useBroadcast } from '@/hooks/use-broadcast';
+import { useTokenBroadcast } from '@/hooks/use-token-broadcast';
+import { useTheme } from '@/hooks/use-theme';
+import { useShareDraft, type ShareDraft } from '@/state/share-draft';
+import type { TransmissionOrigin } from '@/types/transmission';
+import { sanitizePayload } from '@/utils/payload';
+import { findSensitiveReasons } from '@/utils/sensitive';
 
-const MODE_OPTIONS = [
-  { value: "send", label: "Send" },
-  { value: "receive", label: "Receive" },
-] as const;
-
+/** Web Share screen: send only. A root-level listener handles all incoming audio. */
 export default function ShareScreen() {
   const theme = useTheme();
   const broadcast = useBroadcast();
-  const listen = useListen();
   const tokenBroadcast = useTokenBroadcast(broadcast);
   const { draft, clearDraft } = useShareDraft();
-  const { copy, requestOpen, linkSheet } = usePayloadActions();
+  // INVISIBLE_MAIN_V1: opt in; audible transport remains the default.
+  const [invisible, setInvisible] = useState(false);
+  const [text, setText] = useState('');
+  const [origin, setOrigin] = useState<TransmissionOrigin>('local');
+  const [sensitiveCheck, setSensitiveCheck] = useState<ConfirmRequest | null>(null);
 
-  const [mode, setMode] = useState<Mode>("send");
-  const [text, setText] = useState("");
-  const [origin, setOrigin] = useState<TransmissionOrigin>("local");
-  const [sensitiveCheck, setSensitiveCheck] = useState<ConfirmRequest | null>(
-    null,
-  );
+  // GGWAVE_REAL_TX_ANIMATION_V1: prepare and actual audio are distinct stages.
+  const isBroadcasting = tokenBroadcast.transmitting;
+  const isPreparing = tokenBroadcast.preparing && !isBroadcasting;
+  const busy = tokenBroadcast.preparing;
+  const statusLabel = isBroadcasting ? 'Broadcasting' : isPreparing ? 'Preparing' : 'Ready';
+  const trimmedLength = text.trim().length;
+  const canBroadcast = trimmedLength > 0 && trimmedLength <= MAX_PAYLOAD_LENGTH && !busy;
 
-  const isBroadcasting = broadcast.status === "broadcasting";
-  const isPreparing = tokenBroadcast.preparing;
-  const isListening = listen.status === "listening";
-  const busy = isBroadcasting || isListening || isPreparing;
-  const statusLabel = isBroadcasting
-    ? "Broadcasting"
-    : isListening
-      ? "Listening"
-      : "Idle";
-
-  // Apply a re-broadcast draft during render (React's "adjust state on prop change" pattern),
-  // then clear it from the shared store so it isn't re-applied on remount.
+  // Keep the original re-broadcast draft behavior from History.
   const [appliedDraft, setAppliedDraft] = useState<ShareDraft | null>(null);
   if (draft && draft !== appliedDraft) {
     setAppliedDraft(draft);
     setText(draft.payload);
     setOrigin(draft.origin);
-    setMode("send");
   }
   useEffect(() => {
     if (draft) clearDraft();
@@ -72,155 +54,80 @@ export default function ShareScreen() {
     AccessibilityInfo.announceForAccessibility(statusLabel);
   }, [statusLabel]);
 
-  const trimmedLength = text.trim().length;
-  const canBroadcast =
-    trimmedLength > 0 && trimmedLength <= MAX_PAYLOAD_LENGTH && !busy;
-
   const onChangeText = (value: string) => {
     setText(value);
-    if (value.trim().length === 0) setOrigin("local");
-    if (broadcast.status === "sent" || broadcast.status === "error")
-      broadcast.reset();
+    if (!value.trim()) setOrigin('local');
+    if (broadcast.status === 'sent' || broadcast.status === 'error') broadcast.reset();
   };
 
-  const onBroadcastPress = async () => {
-    if (isBroadcasting) {
-      broadcast.stop();
-      return;
-    }
+  const onBroadcastPress = () => {
+    if (busy) return;
     const payload = sanitizePayload(text);
     if (!payload) return;
     const reasons = findSensitiveReasons(payload);
     if (reasons.length > 0) {
       setSensitiveCheck({
-        title: "This might be private",
-        message:
-          "Anyone nearby can hear and decode a broadcast. Make sure this is safe to share publicly.",
+        title: 'This might be private',
+        message: 'Anyone nearby can hear and decode a broadcast. Make sure this is safe to share publicly.',
         reasons,
-        confirmLabel: "Broadcast anyway",
+        confirmLabel: 'Broadcast anyway',
       });
       return;
     }
-    tokenBroadcast.send(payload, origin);
+    void tokenBroadcast.send(payload, origin, invisible ? 'high' : 'audible');
   };
 
   return (
     <ScreenContainer>
       <View style={styles.header}>
-        <View>
-          <ThemedText type="subtitle" style={{ color: theme.primary }}>
-            Share
-          </ThemedText>
+        <View style={styles.headerText}>
+          <ThemedText type="subtitle" style={{ color: theme.primary }}>Share</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            Send messages over sound, or listen for nearby ones.
+            Send messages over sound. Nearby messages are received automatically.
           </ThemedText>
         </View>
-        <View
-          style={[
-            styles.statusPill,
-            { backgroundColor: busy ? theme.primary : theme.backgroundElement },
-          ]}
-          accessibilityLabel={`Status: ${statusLabel}`}
-        >
-          <ThemedText
-            type="smallBold"
-            style={{ color: busy ? theme.onPrimary : theme.textSecondary }}
-          >
+        <View style={[
+          styles.statusPill,
+          { backgroundColor: busy ? theme.primary : theme.backgroundElement },
+        ]} accessibilityLabel={`Status: ${statusLabel}`}>
+          <ThemedText type="smallBold" style={{ color: busy ? theme.onPrimary : theme.textSecondary }}>
             {statusLabel}
           </ThemedText>
         </View>
       </View>
 
-      <SegmentedControl
-        options={MODE_OPTIONS}
-        value={mode}
-        onChange={setMode}
-        disabled={busy}
-        accessibilityLabel="Share mode"
-      />
-
-      {mode === "send" ? (
-        <ThemedView type="backgroundElement" style={styles.panel}>
-          <PayloadInput
-            value={text}
-            onChange={onChangeText}
-            editable={!isBroadcasting}
-          />
-          {origin === "received" && (
-            <ThemedText type="small" style={{ color: theme.danger }}>
-              This text came from an unverified sender.
+      <ThemedView type="backgroundElement" style={styles.panel}>
+        <PayloadInput value={text} onChange={onChangeText} editable={!busy} />
+        {origin === 'received' && (
+          <ThemedText type="small" style={{ color: theme.danger }}>
+            This text came from an unverified sender.
+          </ThemedText>
+        )}
+        {/* INVISIBLE_MAIN_V1: Optional high-frequency transport. */}
+        <View style={styles.invisibleModeRow}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="smallBold">Invisible (experimental)</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              High-frequency audio. May still be audible; device support varies.
             </ThemedText>
-          )}
-          <Waveform active={isBroadcasting} progress={broadcast.progress} />
-          <PrimaryButton
-            label={
-              isBroadcasting
-                ? "Stop"
-                : isPreparing
-                  ? "Preparing…"
-                  : broadcast.status === "sent"
-                  ? "Sent!"
-                  : "Broadcast"
-            }
-            icon={isBroadcasting ? "close" : "share"}
-            variant={isBroadcasting ? "outline" : "filled"}
-            size="large"
-            disabled={!isBroadcasting && !canBroadcast}
-            onPress={onBroadcastPress}
-            accessibilityLabel={
-              isBroadcasting ? "Stop broadcasting" : "Broadcast message"
-            }
+          </View>
+          <Switch
+            value={invisible}
+            onValueChange={setInvisible}
+            accessibilityLabel="Experimental high-frequency transmission"
           />
-        </ThemedView>
-      ) : (
-        <ThemedView
-          type="backgroundElement"
-          style={[styles.panel, styles.receivePanel]}
-        >
-          {listen.status === "received" && listen.received ? (
-            <ReceivedCard
-              message={listen.received}
-              onCopy={() => copy(listen.received!.payload)}
-              onOpen={() => requestOpen(listen.received!.payload)}
-              onListenAgain={listen.start}
-              onDismiss={listen.dismiss}
-            />
-          ) : (
-            <>
-              <PulseRing active={isListening} />
-              <ThemedText
-                type="smallBold"
-                themeColor={
-                  listen.status === "error" ? undefined : "textSecondary"
-                }
-                style={
-                  listen.status === "error"
-                    ? { color: theme.danger }
-                    : undefined
-                }
-                accessibilityLiveRegion="polite"
-              >
-                {isListening
-                  ? `Listening... ${listen.secondsLeft}s`
-                  : listen.status === "error"
-                    ? "Couldn't reach the mock server. Try again."
-                    : "Tap Listen to receive nearby messages"}
-              </ThemedText>
-              <PrimaryButton
-                label={isListening ? "Stop" : "Listen"}
-                icon={isListening ? "close" : "listen"}
-                variant={isListening ? "outline" : "filled"}
-                size="large"
-                onPress={isListening ? listen.stop : listen.start}
-                accessibilityLabel={
-                  isListening ? "Stop listening" : "Start listening"
-                }
-                style={styles.wideButton}
-              />
-            </>
-          )}
-        </ThemedView>
-      )}
+        </View>
+        <Waveform active={isBroadcasting} progress={broadcast.progress} />
+        <PrimaryButton
+          label={isBroadcasting ? 'Broadcasting…' : isPreparing ? 'Preparing…' : 'Broadcast'}
+          icon="share"
+          variant="filled"
+          size="large"
+          disabled={!canBroadcast}
+          onPress={onBroadcastPress}
+          accessibilityLabel="Broadcast message"
+        />
+      </ThemedView>
 
       <ConfirmSheet
         request={sensitiveCheck}
@@ -228,125 +135,35 @@ export default function ShareScreen() {
         onConfirm={() => {
           setSensitiveCheck(null);
           const payload = sanitizePayload(text);
-          if (payload) tokenBroadcast.send(payload, origin);
+          if (payload) void tokenBroadcast.send(payload, origin, invisible ? 'high' : 'audible');
         }}
       />
-      {linkSheet}
     </ScreenContainer>
-  );
-}
-
-function ReceivedCard({
-  message,
-  onCopy,
-  onOpen,
-  onListenAgain,
-  onDismiss,
-}: {
-  message: ReceivedMessage;
-  onCopy: () => void;
-  onOpen: () => void;
-  onListenAgain: () => void;
-  onDismiss: () => void;
-}) {
-  const theme = useTheme();
-  const canOpen = getSafeUrl(message.payload) !== null;
-
-  return (
-    <View style={styles.receivedCard}>
-      <ThemedText type="smallBold" style={{ color: theme.primary }}>
-        Message received
-      </ThemedText>
-      <View
-        style={[
-          styles.payloadBox,
-          { backgroundColor: theme.background, borderColor: theme.border },
-        ]}
-      >
-        <ThemedText selectable style={styles.receivedPayload}>
-          {message.payload}
-        </ThemedText>
-      </View>
-      <ThemedText type="small" themeColor="textSecondary">
-        Unverified sender · {formatRelativeTime(message.receivedAt)}
-      </ThemedText>
-      <LinkNote payload={message.payload} />
-      <View style={styles.receivedActions}>
-        <PrimaryButton
-          label="Copy"
-          icon="copy"
-          variant="outline"
-          size="small"
-          onPress={onCopy}
-        />
-        {canOpen && (
-          <PrimaryButton
-            label="Open link"
-            icon="open"
-            variant="outline"
-            size="small"
-            onPress={onOpen}
-          />
-        )}
-        <PrimaryButton
-          label="Listen again"
-          icon="listen"
-          size="small"
-          onPress={onListenAgain}
-        />
-        <PrimaryButton
-          label="Dismiss"
-          variant="ghost"
-          size="small"
-          onPress={onDismiss}
-        />
-      </View>
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
     gap: Spacing.three,
   },
+  headerText: { flex: 1 },
   statusPill: {
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.one,
     borderRadius: Spacing.four,
     marginTop: Spacing.two,
   },
+  invisibleModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+  },
   panel: {
     borderRadius: Spacing.four,
     padding: Spacing.four,
     gap: Spacing.four,
-  },
-  receivePanel: {
-    alignItems: "center",
-    minHeight: 420,
-    justifyContent: "center",
-  },
-  wideButton: {
-    alignSelf: "stretch",
-  },
-  receivedCard: {
-    alignSelf: "stretch",
-    gap: Spacing.three,
-  },
-  payloadBox: {
-    borderWidth: 1,
-    borderRadius: Spacing.three,
-    padding: Spacing.three,
-  },
-  receivedPayload: {
-    fontSize: 18,
-    lineHeight: 26,
-  },
-  receivedActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Spacing.two,
   },
 });

@@ -35,8 +35,7 @@ export function LinkConfirmSheet({
       {url && (
         <>
           <ThemedText type="small" themeColor="textSecondary">
-            This link came from a nearby device and can&apos;t be verified. Check the site before
-            opening.
+            Only open links you trust. The app re-checks Google Safe Browsing before opening.
           </ThemedText>
           <View style={[styles.hostBox, { backgroundColor: theme.backgroundElement }]}>
             <ThemedText type="small" themeColor="textSecondary">

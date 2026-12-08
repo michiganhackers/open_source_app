@@ -1,6 +1,7 @@
 type BroadcastCommand = {
   id: number;
   payload: string;
+  mode?: "audible" | "high";
 };
 
 type Pending = {
@@ -101,7 +102,8 @@ export function handleGGWaveMessage(raw: string) {
 }
 
 export function play_string_as_ggwave(
-  payload: string
+  payload: string,
+  mode: "audible" | "high" = "audible"
 ): Promise<void> {
   if (!sendToWebView) {
     return Promise.reject(
@@ -112,6 +114,7 @@ export function play_string_as_ggwave(
   const command = {
     id: nextId++,
     payload,
+    mode,
   };
 
   console.log("[GGWave] TX PAYLOAD:", JSON.stringify(payload));
@@ -140,4 +143,9 @@ export async function listen_ggwaveform(
   throw new Error(
     "Android GGWave microphone reception is not implemented yet."
   );
+}
+
+// INVISIBLE_MAIN_V1: High mode shares the normal transaction queue and timeout.
+export function play_high_frequency_ggwave(payload: string): Promise<void> {
+  return play_string_as_ggwave(payload, "high");
 }

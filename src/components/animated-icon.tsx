@@ -1,11 +1,13 @@
 import { Image } from 'expo-image';
 import * as SplashScreen from 'expo-splash-screen';
 import { useState } from 'react';
-import { Dimensions, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-const INITIAL_SCALE_FACTOR = Dimensions.get('screen').height / 90;
+// Keep the History empty-state logo compact on Android and iOS.
+// The old screen-height scale expanded its orange background across the screen.
+const INITIAL_SCALE_FACTOR = 0.85;
 const DURATION = 600;
 
 export function AnimatedSplashOverlay() {

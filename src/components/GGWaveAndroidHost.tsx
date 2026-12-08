@@ -1,3 +1,5 @@
+// INVISIBLE_MAIN_V1: Experimental 19-kHz shifted GGWave TX/RX.
+// FIREBASE_RESTORED_GGWAVE_2026
 import React, { useCallback, useEffect, useRef } from "react";
 import { View, StyleSheet, AppState, Alert } from "react-native";
 import { setStringAsync } from "expo-clipboard";
@@ -5,7 +7,13 @@ import { requestRecordingPermissionsAsync } from "expo-audio";
 import WebView from "react-native-webview";
 import type { AndroidWebViewProps } from "react-native-webview/lib/WebViewTypes";
 
+import { openSafeUrl } from "@/services/open-link";
+import { describeUrlRisk, getSafeUrl, URL_RISK_LABELS } from "@/utils/payload";
 import { GGWAVE_JS_BASE64 } from "@/utils/ggwave-webview-source";
+import { GGWAVE_HIGH_RX_WORKER_BASE64 } from "@/utils/ggwave-high-rx-worker-source";
+import { attachSecureAudioTokenBridge, handleSecureAudioTokenResponse } from "@/services/secure-audio-token.native";
+import { handleReceivedFirebaseAudio } from "@/services/received-firebase-audio";
+import { deleteMyExpiredTokens, parseAudioPayload } from "@/services/tokens";
 
 import {
   attachGGWaveBridge,
@@ -62,6 +70,88 @@ const HTML = `
 
       const instance = ggwave.init(parameters);
 
+      // INVISIBLE_MAIN_V1: independent decoder, never changes audible GGWave.
+      const highParameters = ggwave.getDefaultParameters();
+      highParameters.sampleRateInp = 48000;
+      highParameters.sampleRateOut = 48000;
+      highParameters.operatingMode &= ~ggwave.GGWAVE_OPERATING_MODE_USE_DSS;
+      let highInstance = ggwave.init(highParameters);
+      let highWorker = null;
+      let highPending = [];
+      let highPendingLength = 0;
+      function resetHighReceiver() {
+        highPending = [];
+        highPendingLength = 0;
+        if (highWorker) highWorker.postMessage({ type: 'reset' });
+        try { if (ggwave.free) ggwave.free(highInstance); } catch (_) {}
+        highInstance = ggwave.init(highParameters);
+      }
+      function feedHighReceiver(samples, rate) {
+        if (!highWorker) return;
+        highPending.push(samples);
+        highPendingLength += samples.length;
+        if (highPendingLength < 24000) return;
+        const merged = new Float32Array(highPendingLength);
+        let offset = 0;
+        for (const part of highPending) { merged.set(part, offset); offset += part.length; }
+        highPending = [];
+        highPendingLength = 0;
+        highWorker.postMessage({ type: 'feed', rate: Math.round(rate), buffer: merged.buffer }, [merged.buffer]);
+      }
+      try {
+        const workerSource = atob("${GGWAVE_HIGH_RX_WORKER_BASE64}");
+        const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'application/javascript' }));
+        highWorker = new Worker(workerUrl);
+        setTimeout(function () { URL.revokeObjectURL(workerUrl); }, 5000);
+        highWorker.onmessage = function(event) {
+          const msg = event.data || {};
+          if (msg.type === 'gh-error') { report({ type: 'high-rx-error', error: msg.error }); return; }
+          if (msg.type !== 'gh-audio') return;
+          const samples = new Float32Array(msg.buffer);
+          for (let i = 0; i + 1024 <= samples.length; i += 1024) {
+            try {
+              const frame = samples.subarray(i, i + 1024);
+              const decoded = ggwave.decode(highInstance,
+                new Uint8Array(frame.buffer, frame.byteOffset, frame.byteLength));
+              if (decoded && decoded.length) {
+                const text = new TextDecoder('utf-8', { fatal: true }).decode(decoded);
+                if (text) report({ type: 'rx-message', text: text, hex: '', highFrequency: true });
+              }
+            } catch (_) { /* Ignore malformed high-frequency frames. */ }
+          }
+        };
+        highWorker.onerror = function(error) {
+          report({ type: 'high-rx-error', error: String(error.message) });
+        };
+      } catch (error) {
+        report({ type: 'high-rx-error', error: String(error) });
+      }
+
+
+      // Secure RNG for Firebase audio tokens; stays in HTTPS-origin WebView.
+      window.__ggwaveSecureToken = function(id) {
+        try {
+          if (!window.crypto || !window.crypto.getRandomValues) {
+            throw new Error('WebView secure RNG unavailable');
+          }
+          const bytes = new Uint8Array(12);
+          window.crypto.getRandomValues(bytes);
+          const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+          let token = '';
+          for (let i = 0; i < bytes.length; i += 3) {
+            const n = (bytes[i] << 16) | ((bytes[i + 1] || 0) << 8) | (bytes[i + 2] || 0);
+            token += alphabet[(n >>> 18) & 63] + alphabet[(n >>> 12) & 63];
+            if (i + 1 < bytes.length) token += alphabet[(n >>> 6) & 63];
+            if (i + 2 < bytes.length) token += alphabet[n & 63];
+          }
+          report({ type: 'ggwave-random-token', id, token });
+        } catch (error) {
+          report({ type: 'ggwave-random-token', id, error: String(error) });
+        }
+      };
+
+
+
 
       // Android GGWave microphone receiver.
       let rxStream = null;
@@ -72,8 +162,11 @@ const HTML = `
       let rxStarting = false;
       let rxGeneration = 0;
       let lastDecodeError = 0;
+      let lastInvalidUtf8 = 0;
+      let rxDesired = false; // GGWAVE_PAUSE_RX_DURING_BROADCAST_V1
 
-      window.stopGGWaveListening = async function() {
+      window.stopGGWaveListening = async function(options) {
+        if (!options || !options.preserveIntent) rxDesired = false;
         rxGeneration++;
 
         if (rxProcessor) {
@@ -105,12 +198,14 @@ const HTML = `
         rxProcessor = null;
         rxGain = null;
         rxStarting = false;
+        resetHighReceiver();
 
         report({ type: "rx-status", status: "stopped" });
       };
 
       window.startGGWaveListening = async function() {
-        if (rxContext || rxStarting) return;
+        rxDesired = true;
+        if (broadcasting || rxContext || rxStarting) return;
 
         const generation = ++rxGeneration;
         rxStarting = true;
@@ -175,6 +270,7 @@ const HTML = `
                 event.inputBuffer.getChannelData(0)
               );
 
+              feedHighReceiver(samples, context.sampleRate);
               const bytes = new Int8Array(samples.buffer);
               const decoded = ggwave.decode(instance, bytes);
 
@@ -184,10 +280,26 @@ const HTML = `
                   value => value & 255
                 );
 
-                const text = new TextDecoder(
-                  "utf-8",
-                  { fatal: true }
-                ).decode(output);
+                let text;
+                try {
+                  text = new TextDecoder(
+                    "utf-8",
+                    { fatal: true }
+                  ).decode(output);
+                } catch (_) {
+                  const hex = Array.from(output)
+                    .map(b => b.toString(16).padStart(2, "0"))
+                    .join(" ");
+                  if (Date.now() - lastInvalidUtf8 > 5000) {
+                    lastInvalidUtf8 = Date.now();
+                    report({
+                      type: "rx-invalid-utf8",
+                      hex: hex,
+                      length: output.length
+                    });
+                  }
+                  return;
+                }
 
                 report({
                   type: "rx-message",
@@ -271,6 +383,104 @@ const HTML = `
 
       let broadcasting = false;
 
+
+      // HIGHFREQ_HIDDEN_TRANSMIT: analytic-signal single-sideband 19 kHz shift.
+      // Restore on RX by -19000 Hz shift and 2/3 resampling (ghFeed).
+      function highFFT(re, im, inverse) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          while (j & bit) { j ^= bit; bit >>= 1; }
+          j ^= bit;
+          if (i < j) {
+            const tr = re[i]; re[i] = re[j]; re[j] = tr;
+            const ti = im[i]; im[i] = im[j]; im[j] = ti;
+          }
+        }
+        for (let len = 2; len <= n; len *= 2) {
+          const ang = (inverse ? 2 : -2) * Math.PI / len;
+          const wrStep = Math.cos(ang), wiStep = Math.sin(ang);
+          for (let i = 0; i < n; i += len) {
+            let wr = 1, wi = 0;
+            for (let j = 0; j < len / 2; j++) {
+              const a = i + j, b = a + len / 2;
+              const ur = re[a], ui = im[a];
+              const vr = re[b] * wr - im[b] * wi;
+              const vi = re[b] * wi + im[b] * wr;
+              re[a] = ur + vr; im[a] = ui + vi;
+              re[b] = ur - vr; im[b] = ui - vi;
+              const nextR = wr * wrStep - wi * wiStep;
+              wi = wr * wiStep + wi * wrStep;
+              wr = nextR;
+            }
+          }
+        }
+        if (inverse) {
+          for (let i = 0; i < n; i++) {
+            re[i] /= n;
+            im[i] /= n;
+          }
+        }
+      }
+
+      function createHighFrequencyWaveform(samples) {
+        const fs = 48000, stretch = 1.5, shift = 19000, pad = 8192;
+        let n = 1;
+        while (n < samples.length + 2 * pad) n *= 2;
+        if (n > 1048576) throw new Error('High-frequency payload too long');
+        const re = new Float64Array(n), im = new Float64Array(n);
+        re.set(samples, pad);
+        highFFT(re, im, false);
+
+        // Keep only original GGWave's 1.5–6.6 kHz band, making an analytic
+        // signal before shifting to ~20.0–23.4 kHz. 70 Hz soft edges.
+        for (let k = 0; k < n; k++) {
+          const f = k * fs / n;
+          let weight = 0;
+          if (k > 0 && k < n / 2) {
+            if (f >= 1570 && f <= 6530) weight = 1;
+            else if (f > 1500 && f < 1570)
+              weight = .5 - .5 * Math.cos(Math.PI * (f - 1500) / 70);
+            else if (f > 6530 && f < 6600)
+              weight = .5 + .5 * Math.cos(Math.PI * (f - 6530) / 70);
+          }
+          re[k] *= 2 * weight;
+          im[k] *= 2 * weight;
+        }
+        highFFT(re, im, true);
+
+        // 1.5x time stretch with windowed-sinc interpolation, then SSB shift.
+        const out = new Float32Array(Math.ceil(samples.length * stretch));
+        const half = 16;
+        let peak = 0;
+        for (let i = 0; i < out.length; i++) {
+          const x = pad + i / stretch;
+          const base = Math.floor(x);
+          let real = 0, quadrature = 0, norm = 0;
+          for (let j = base - half + 1; j <= base + half; j++) {
+            const d = x - j;
+            const sinc = Math.abs(d) < 1e-9 ? 1 : Math.sin(Math.PI * d) / (Math.PI * d);
+            const window = .5 + .5 * Math.cos(Math.PI * d / half);
+            const w = sinc * window;
+            real += re[j] * w;
+            quadrature += im[j] * w;
+            norm += w;
+          }
+          const phase = 2 * Math.PI * shift * i / fs;
+          const value = (real * Math.cos(phase) - quadrature * Math.sin(phase)) / norm;
+          if (!Number.isFinite(value)) throw new Error('High-frequency DSP produced invalid samples');
+          out[i] = value;
+          peak = Math.max(peak, Math.abs(value));
+        }
+        if (peak < 1e-7) throw new Error('High-frequency signal is empty');
+        // Do not boost output; only attenuate to keep headroom.
+        if (peak > 0.5) {
+          const gain = 0.5 / peak;
+          for (let i = 0; i < out.length; i++) out[i] *= gain;
+        }
+        return out;
+      }
+
       window.broadcastGGWave = async function(command) {
         const id = command.id;
         const payload = command.payload;
@@ -288,6 +498,8 @@ const HTML = `
         let context = null;
 
         try {
+          await window.stopGGWaveListening({ preserveIntent: true });
+          report({ type: 'rx-status', status: 'paused for broadcast' });
           const waveform = ggwave.encode(
             instance,
             payload,
@@ -299,11 +511,14 @@ const HTML = `
             throw new Error("GGWave returned no audio");
           }
 
-          const samples = new Float32Array(
+          const baseSamples = new Float32Array(
             waveform.buffer,
             waveform.byteOffset,
             waveform.byteLength / 4
           );
+          const samples = command.mode === "high"
+            ? createHighFrequencyWaveform(baseSamples)
+            : baseSamples;
 
           const AudioContextClass =
             window.AudioContext || window.webkitAudioContext;
@@ -366,6 +581,14 @@ const HTML = `
           }
 
           broadcasting = false;
+          // Reopen the mic after playback has ended and buffers settle.
+          if (rxDesired) {
+            setTimeout(function() {
+              if (rxDesired && !broadcasting) {
+                window.startGGWaveListening();
+              }
+            }, 500);
+          }
         }
       };
 
@@ -466,6 +689,18 @@ export default function GGWaveAndroidHost() {
     return attachGGWaveBridge(sendCommand);
   }, [sendCommand]);
 
+  // Firebase token RNG piggybacks on the same mounted WebView as GGWave.
+  useEffect(() => {
+    return attachSecureAudioTokenBridge((id) => {
+      webViewRef.current?.injectJavaScript(
+        "window.__ggwaveSecureToken(" + id + "); true;"
+      );
+    });
+  }, []);
+
+  // Spark has no TTL job on the free plan. Cleanup failures are nonfatal.
+  useEffect(() => { void deleteMyExpiredTokens(); }, []);
+
   return (
     <View pointerEvents="none" style={styles.hidden}>
       <TypedWebView
@@ -499,8 +734,27 @@ export default function GGWaveAndroidHost() {
             };
           }
 
+          if (message.type === 'ggwave-random-token') {
+            handleSecureAudioTokenResponse(message);
+            return;
+          }
+
           if (message.type === "rx-status") {
             console.log("[GGWave RX]", message.status);
+            return;
+          }
+
+          if (message.type === "rx-invalid-utf8") {
+            console.warn(
+              "[GGWave RX] Damaged packet ignored:",
+              message.length,
+              message.hex
+            );
+            return;
+          }
+
+          if (message.type === "high-rx-error") {
+            console.warn("[GGWave HIGH RX]", message.error);
             return;
           }
 
@@ -511,40 +765,21 @@ export default function GGWaveAndroidHost() {
 
           if (message.type === "rx-message") {
             const text = String(message.text || "").trim();
-
-            console.log("[GGWave RX] RECEIVED:", text);
-            console.log("[GGWave RX] HEX:", message.hex);
+            if (!parseAudioPayload(text)) {
+              // Audio now transports aq1: tokens; ignore unrelated GGWave traffic.
+              return;
+            }
 
             const now = Date.now();
-
-            // Ignore our own recent broadcasts.
-            if (
-              text === lastSentRef.current.text &&
-              now - lastSentRef.current.time < 15000
-            ) {
+            if (text === lastSentRef.current.text && now - lastSentRef.current.time < 15000) {
               return;
             }
-
-            // Suppress repeated prompts from the same audio.
-            if (
-              text === recentRef.current.text &&
-              now - recentRef.current.time < 30000
-            ) {
+            if (text === recentRef.current.text && now - recentRef.current.time < 30000) {
               return;
             }
-
             recentRef.current = { text, time: now };
-
-            // AUDIO TEST: Deliver decoded text directly.
-            if (!notifyGGWaveReceived(text)) {
-              Alert.alert("GGWave received", text, [
-                {
-                  text: "Copy",
-                  onPress: () => { void setStringAsync(text); },
-                },
-                { text: "Close", style: "cancel" },
-              ]);
-            }
+            console.log("[GGWave Firebase] Received audio token");
+            void handleReceivedFirebaseAudio(text);
             return;
           }
 

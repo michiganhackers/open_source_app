@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Button, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Button, StyleSheet, Switch, View } from "react-native";
 import { ConfirmSheet, type ConfirmRequest } from "@/components/confirm-sheet";
 import { PayloadInput } from "@/components/payload-input";
 import { PrimaryButton } from "@/components/primary-button";
@@ -25,16 +25,19 @@ export default function ShareScreen() {
   const { draft, clearDraft } = useShareDraft();
   const { copy, requestOpen, linkSheet } = usePayloadActions();
 
+  // INVISIBLE_MAIN_V1: opt in; audible transport remains the default.
+  const [invisible, setInvisible] = useState(false);
   const [text, setText] = useState("");
   const [origin, setOrigin] = useState<TransmissionOrigin>("local");
   const [sensitiveCheck, setSensitiveCheck] = useState<ConfirmRequest | null>(
     null,
   );
 
-  const isBroadcasting = broadcast.status === "broadcasting";
-  const isPreparing = tokenBroadcast.preparing;
-  const busy = isBroadcasting || isPreparing;
-  const statusLabel = isBroadcasting ? "Broadcasting" : "Ready";
+  // GGWAVE_REAL_TX_ANIMATION_V1: use real GGWave audio state, not mock server state.
+  const isBroadcasting = tokenBroadcast.transmitting;
+  const isPreparing = tokenBroadcast.preparing && !isBroadcasting;
+  const busy = tokenBroadcast.preparing;
+  const statusLabel = isBroadcasting ? "Broadcasting" : isPreparing ? "Preparing" : "Ready";
 
   // Apply a re-broadcast draft during render (React's "adjust state on prop change" pattern),
   // then clear it from the shared store so it isn't re-applied on remount.
@@ -64,10 +67,7 @@ export default function ShareScreen() {
   };
 
   const onBroadcastPress = async () => {
-    if (isBroadcasting) {
-      broadcast.stop();
-      return;
-    }
+    if (busy) return;
     const payload = sanitizePayload(text);
     if (!payload) return;
     const reasons = findSensitiveReasons(payload);
@@ -81,7 +81,7 @@ export default function ShareScreen() {
       });
       return;
     }
-    tokenBroadcast.send(payload, origin);
+    tokenBroadcast.send(payload, origin, invisible ? 'high' : 'audible');
   };
 
   return (
@@ -121,32 +121,36 @@ export default function ShareScreen() {
           <PayloadInput
             value={text}
             onChange={onChangeText}
-            editable={!isBroadcasting}
+            editable={!busy}
           />
           {origin === "received" && (
             <ThemedText type="small" style={{ color: theme.danger }}>
               This text came from an unverified sender.
             </ThemedText>
           )}
+        {/* INVISIBLE_MAIN_V1: Optional high-frequency transport. */}
+        <View style={styles.invisibleModeRow}>
+          <View style={{ flex: 1 }}>
+            <ThemedText type="smallBold">Invisible (experimental)</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">
+              High-frequency audio. May still be audible; device support varies.
+            </ThemedText>
+          </View>
+          <Switch
+            value={invisible}
+            onValueChange={setInvisible}
+            accessibilityLabel="Experimental high-frequency transmission"
+          />
+        </View>
           <Waveform active={isBroadcasting} progress={broadcast.progress} />
           <PrimaryButton
-            label={
-              isBroadcasting
-                ? "Stop"
-                : isPreparing
-                  ? "Preparing…"
-                  : broadcast.status === "sent"
-                  ? "Sent!"
-                  : "Broadcast"
-            }
-            icon={isBroadcasting ? "close" : "share"}
-            variant={isBroadcasting ? "outline" : "filled"}
+            label={isBroadcasting ? "Broadcasting…" : isPreparing ? "Preparing…" : "Broadcast"}
+            icon="share"
+            variant="filled"
             size="large"
-            disabled={!isBroadcasting && !canBroadcast}
+            disabled={!canBroadcast}
             onPress={onBroadcastPress}
-            accessibilityLabel={
-              isBroadcasting ? "Stop broadcasting" : "Broadcast message"
-            }
+            accessibilityLabel="Broadcast message"
           />
         </ThemedView>
       <ConfirmSheet
@@ -155,7 +159,7 @@ export default function ShareScreen() {
         onConfirm={() => {
           setSensitiveCheck(null);
           const payload = sanitizePayload(text);
-          if (payload) tokenBroadcast.send(payload, origin);
+          if (payload) tokenBroadcast.send(payload, origin, invisible ? 'high' : 'audible');
         }}
       />
       {linkSheet}
@@ -175,6 +179,11 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
     borderRadius: Spacing.four,
     marginTop: Spacing.two,
+  },
+  invisibleModeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
   },
   panel: {
     borderRadius: Spacing.four,
