@@ -1,0 +1,13 @@
+{
+  "rewrites": [
+    {
+      "source": "/history",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/history/:path*",
+      "destination": "/index.html"
+    }
+  ],
+  "installCommand": "npm ci"
+}

@@ -46,3 +46,5 @@ example
 /android
 
 .env
+.vercel
+.env*

@@ -1,6 +1,6 @@
 export type TransmissionKind = 'text' | 'url';
 export type TransmissionDirection = 'sent' | 'received';
-export type TransmissionStatus = 'completed' | 'failed';
+export type TransmissionStatus = 'completed' | 'failed' | 'accepted' | 'declined';
 export type TransmissionOrigin = 'local' | 'received';
 
 export type Transmission = {

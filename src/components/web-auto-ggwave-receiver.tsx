@@ -48,7 +48,7 @@ export default function WebAutoGGWaveReceiver() {
           return;
         }
         setReceived(message);
-        if (!message.linkCheck || message.linkCheck.status === 'safe') {
+        if (message.kind !== 'url' && (!message.linkCheck || message.linkCheck.status === 'safe')) {
           void recordReceivedTransmission(message.payload).catch((error) => {
             console.warn('[History] Could not save web received message:', error);
           });
@@ -63,7 +63,9 @@ export default function WebAutoGGWaveReceiver() {
       });
     }).then((stop) => {
       if (generation !== generationRef.current) stop();
-      else stopRef.current = stop;
+      else {
+        stopRef.current = stop;
+      }
     }).catch((error) => {
       if (generation !== generationRef.current) return;
       console.error('[GGWave WEB RX] Microphone permission/start failed:', error);
@@ -80,20 +82,34 @@ export default function WebAutoGGWaveReceiver() {
     };
   }, [activate]);
 
-  const dismiss = () => {
-    setReceived(null);
+  const finishReceived = (decision: 'accepted' | 'declined') => {
+    if (!received || !handlingRef.current) return;
+
     handlingRef.current = false;
+    const message = received;
+    setReceived(null);
+
+    if (message.kind === 'url' && message.linkCheck?.status === 'safe') {
+      void recordReceivedTransmission(message.payload, decision).catch(
+        error => console.warn('[History] Could not save link decision:', error)
+      );
+    }
   };
 
-  const url = received?.kind === 'url' ? getSafeUrl(received.payload) : null;
-  const allowedUrl = url && received?.linkCheck?.status === 'safe' ? url : null;
+  const dismiss = () => finishReceived('declined');
+
+  const url = received?.kind === 'url'
+    ? getSafeUrl(received.payload) : null;
+  const allowedUrl = url && received?.linkCheck?.status === 'safe'
+    ? url : null;
   const unsafe = received?.linkCheck?.status === 'unsafe';
   const unknown = received?.linkCheck?.status === 'unknown';
 
   const accept = () => {
     if (!allowedUrl) return;
-    dismiss();
-    void openSafeUrl(allowedUrl).catch((error) => {
+
+    finishReceived('accepted');
+    void openSafeUrl(allowedUrl).catch(error => {
       console.error('[GGWave WEB RX] Could not open link:', error);
       showToast("Couldn't open link", 'danger');
     });
@@ -106,7 +122,12 @@ export default function WebAutoGGWaveReceiver() {
           <ThemedText type="small" themeColor="textSecondary">
             Microphone is off. Allow access to receive GGWave messages.
           </ThemedText>
-          <PrimaryButton label="Enable microphone" icon="listen" size="small" onPress={activate} />
+          <PrimaryButton
+            label="Enable microphone"
+            icon="listen"
+            size="small"
+            onPress={activate}
+          />
         </View>
       )}
       <Sheet

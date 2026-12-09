@@ -100,7 +100,9 @@ export const TransmissionCard = memo(function TransmissionCard({
       </Pressable>
 
       <View style={styles.footer}>
-        <StatusBadge status={item.status} />
+        {item.kind === 'url' && item.direction === 'received' &&
+          (item.status === 'accepted' || item.status === 'declined') &&
+          <StatusBadge status={item.status} />}
         <View style={styles.spacer} />
         <ActionButton icon="rebroadcast" label="Re-broadcast" onPress={() => onRebroadcast(item)} />
         <ActionButton icon="copy" label="Copy" onPress={() => onCopy(item)} />

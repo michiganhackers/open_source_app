@@ -37,25 +37,45 @@ export async function handleReceivedFirebaseAudio(text: string): Promise<void> {
     return;
   }
 
-  // Save only successfully resolved and safety-checked incoming content.
-  void recordReceivedTransmission(message.payload).catch(error => {
-    console.warn('[History] Could not save received message:', error);
-  });
-
   const url = message.kind === 'url' ? getSafeUrl(message.payload) : null;
+
   if (!url) {
+    void recordReceivedTransmission(message.payload).catch(error =>
+      console.warn('[History] Could not save text:', error));
     Alert.alert('Message received', message.payload, [{ text: 'OK' }]);
     return;
   }
 
+  let recorded = false;
+
+  const decide = (status: 'accepted' | 'declined') => {
+    if (recorded) return;
+    recorded = true;
+    void recordReceivedTransmission(message.payload, status).catch(error =>
+      console.warn('[History] Could not save link decision:', error));
+  };
+
   const risks = describeUrlRisk(url).map(risk => URL_RISK_LABELS[risk]);
+
   Alert.alert('Link received', [
     'Received from a nearby device. Only accept links you trust.',
     message.payload, ...risks,
   ].join('\n\n'), [
-    { text: 'Decline', style: 'cancel' },
-    { text: 'Accept', onPress: () => {
-      void openSafeUrl(url).catch(error => console.error('[GGWave Firebase] Link open failed:', error));
-    } },
-  ], { cancelable: true });
+    {
+      text: 'Decline',
+      style: 'cancel',
+      onPress: () => decide('declined')
+    },
+    {
+      text: 'Accept',
+      onPress: () => {
+        decide('accepted');
+        void openSafeUrl(url).catch(error =>
+          console.error('[GGWave Firebase] Link open failed:', error));
+      }
+    },
+  ], {
+    cancelable: true,
+    onDismiss: () => decide('declined')
+  });
 }

@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { StatusBadge } from '@/components/status-badge';
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Transmission } from '@/types/transmission';
@@ -52,6 +53,12 @@ export const HistoryChatBubble = memo(function HistoryChatBubble({
             {item.payload}
           </ThemedText>
         </Pressable>
+        {item.kind === 'url' && item.direction === 'received' &&
+          (item.status === 'accepted' || item.status === 'declined') && (
+            <View style={styles.decisionStatus}>
+              <StatusBadge status={item.status} />
+            </View>
+          )}
         <View style={[styles.actions, isSent && styles.sentActions]}>
           <ChatAction label="Re-broadcast" onPress={() => onRebroadcast(item)} />
           <ChatAction label="Copy" onPress={() => onCopy(item)} />
@@ -111,6 +118,7 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     flexShrink: 1,
   },
+  decisionStatus: { alignSelf: 'flex-start' },
   actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -21,7 +21,9 @@ function isTransmission(value: unknown): value is Transmission {
     t.payload.length <= MAX_PAYLOAD_LENGTH &&
     typeof t.createdAt === 'string' && Number.isFinite(Date.parse(t.createdAt)) &&
     typeof t.durationMs === 'number' && Number.isFinite(t.durationMs) &&
-    (t.status === 'completed' || t.status === 'failed') &&
+    (t.status === 'completed' || t.status === 'failed' ||
+     (t.direction === 'received' && t.kind === 'url' &&
+      (t.status === 'accepted' || t.status === 'declined'))) &&
     typeof t.deviceId === 'string' &&
     (t.origin === undefined || t.origin === 'local' || t.origin === 'received');
 }
@@ -106,13 +108,28 @@ export async function recordSentTransmission(
 }
 
 /** Save a Firebase-resolved received payload, not the 20-byte audio token. */
-export async function recordReceivedTransmission(originalPayload: string): Promise<void> {
+export async function recordReceivedTransmission(
+  originalPayload: string,
+  status: 'completed' | 'accepted' | 'declined' = 'completed',
+): Promise<void> {
   const payload = sanitizePayload(originalPayload);
   if (!payload) return;
+
+  const kind = classifyPayload(payload);
+  if (status !== 'completed' && kind !== 'url') {
+    throw new Error('Link decision on non-link');
+  }
+
   await saveLocalTransmission({
-    id: newRecordId(), direction: 'received', payload, kind: classifyPayload(payload),
-    createdAt: new Date().toISOString(), durationMs: 0,
-    status: 'completed', deviceId: getDeviceId(), origin: 'received',
+    id: newRecordId(),
+    direction: 'received',
+    payload,
+    kind,
+    createdAt: new Date().toISOString(),
+    durationMs: 0,
+    status,
+    deviceId: getDeviceId(),
+    origin: 'received',
   });
 }
 

@@ -37,9 +37,10 @@ export default function HistoryScreen() {
   const router = useRouter();
   const padding = useScreenPadding();
   const [filter, setFilter] = useState<HistoryFilter>("all");
+  const [tabPress, setTabPress] = useState(0);
   const history = useTransmissions(filter);
   // Recompute ages on return to History and when switching All/Sent/Received.
-  const now = useHistoryClock(filter);
+  const now = useHistoryClock(`${filter}:${tabPress}`);
   // Newest saved record is first; conversation display is oldest-to-newest.
   const displayItems = useMemo(
     () => filter === 'all' ? [...history.items].reverse() : history.items,
@@ -99,6 +100,7 @@ export default function HistoryScreen() {
           nearBottomRef.current = true;
           canTrackScrollRef.current = false;
           setFilter(nextFilter);
+          setTabPress(n => n + 1);
         }}
         accessibilityLabel="Filter history"
       />
@@ -155,6 +157,7 @@ export default function HistoryScreen() {
       <FlatList
         ref={listRef}
         data={history.loading ? [] : displayItems}
+        extraData={now}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           filter === 'all' ? (

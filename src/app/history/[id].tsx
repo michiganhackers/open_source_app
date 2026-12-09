@@ -80,7 +80,9 @@ export default function TransmissionDetailScreen() {
           <ThemedText type="default" style={styles.title}>
             {isSent ? 'Sent' : 'Received'} {item.kind === 'url' ? 'link' : 'message'}
           </ThemedText>
-          <StatusBadge status={item.status} />
+          {item.kind === 'url' && item.direction === 'received' &&
+          (item.status === 'accepted' || item.status === 'declined') &&
+          <StatusBadge status={item.status} />}
         </View>
 
         <ThemedView

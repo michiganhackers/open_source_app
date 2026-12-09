@@ -17,7 +17,10 @@ export function get_ggwave(): Promise<GgwaveState> {
 
       const instance = ggwave.init(parameters);
       return { ggwave, instance };
-    })();
+    })().catch((error) => {
+      state_promise = null; // Retry after a transient WebAssembly failure.
+      throw error;
+    });
   }
   return state_promise;
 }
@@ -111,6 +114,7 @@ type WebCapture = {
 
 type WebReceiveSession = {
   onMessage: (text: string) => void;
+  onStatus?: (status: string) => void;
   closed: boolean;
   revision: number;
   opening: boolean;
@@ -144,9 +148,11 @@ async function startWebCapture(session: WebReceiveSession): Promise<void> {
   let context: AudioContext | null = null;
 
   try {
-    const { ggwave, instance } = await get_ggwave();
-    if (session.closed || activeBroadcasts > 0 || revision !== session.revision) return;
-
+    // Request permission first: on mobile this must begin from the user's tap.
+    session.onStatus?.('Asking Chrome for microphone access…');
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error('This browser cannot access the microphone API.');
+    }
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
@@ -156,6 +162,11 @@ async function startWebCapture(session: WebReceiveSession): Promise<void> {
     });
     if (session.closed || activeBroadcasts > 0 || revision !== session.revision) return;
 
+    session.onStatus?.('Microphone allowed; initializing GGWave…');
+    const { ggwave, instance } = await get_ggwave();
+    if (session.closed || activeBroadcasts > 0 || revision !== session.revision) return;
+
+    session.onStatus?.('GGWave ready; starting audio capture…');
     context = new AudioContext({ sampleRate: 48000 });
     const source = context.createMediaStreamSource(stream);
     const recorder = context.createScriptProcessor(1024, 1, 1);
@@ -186,6 +197,7 @@ async function startWebCapture(session: WebReceiveSession): Promise<void> {
     } catch (error) {
       console.warn('[GGWave HIGH RX] Could not start; audible mode still works:', error);
     }
+    session.onStatus?.('Microphone active');
     stream = null;   // Session now owns these resources.
     context = null;
   } finally {
@@ -248,7 +260,7 @@ export async function play_ggwaveform(waveform: Int8Array): Promise<void> {
 }
 
 /** Creates a stoppable microphone receiver; sending automatically pauses and resumes it. */
-export async function listen_ggwaveform(onMessage: (text: string) => void) {
+export async function listen_ggwaveform(onMessage: (text: string) => void, onStatus?: (status: string) => void) {
   if (receiveSession) {
     receiveSession.closed = true;
     stopWebCapture(receiveSession);
@@ -256,6 +268,7 @@ export async function listen_ggwaveform(onMessage: (text: string) => void) {
 
   const session: WebReceiveSession = {
     onMessage,
+    onStatus,
     closed: false,
     revision: 0,
     opening: false,

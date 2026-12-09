@@ -5,14 +5,21 @@ import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { TransmissionStatus } from '@/types/transmission';
 
-export function StatusBadge({ status }: { status: TransmissionStatus }) {
+export function StatusBadge({
+  status
+}: {
+  status: TransmissionStatus
+}) {
   const theme = useTheme();
-  const color = status === 'completed' ? theme.success : theme.danger;
+
+  if (status !== 'accepted' && status !== 'declined') return null;
+
+  const color = status === 'accepted' ? theme.success : theme.danger;
 
   return (
     <View style={[styles.badge, { borderColor: color }]}>
       <ThemedText type="small" style={[styles.text, { color }]}>
-        {status === 'completed' ? 'Completed' : 'Failed'}
+        {status === 'accepted' ? 'Accepted' : 'Declined'}
       </ThemedText>
     </View>
   );
